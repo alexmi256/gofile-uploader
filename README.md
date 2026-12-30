@@ -4,13 +4,6 @@
 A python script to upload files or directories to Gofile.io
 Built using `asyncio`, `aiohttp`, and `tqdm`
 
-# 🚨⚠️ Current Status: BROKEN! ⚠️🚨
-It looks like maybe back around maybe March 2026 Gofile started to implement a different method for storing the 
-website token (wt) that wasn't just putting it in a plain JS file. This unfortunately broke things for this uploader.
-The first trace of this was probably in https://github.com/yt-dlp/yt-dlp/issues/16117
-
-I've started looking into this.
-
 ## Supports
 - Gofile accounts
 - Private and public directory uploads
@@ -108,6 +101,11 @@ optional arguments:
 If you try to upload a file and it already exists then the upload will be skipped. This comparison is based on MD5 sums,
 This check is based on the account being used. You can upload the same file twice to an account if different directories were specified.
 
+Listing the contents of a folder through the Gofile API requires a Premium account. For free and guest accounts the
+folders and files are therefore looked up in the local history (see below) instead of on the server:
+- Only folders and files that were created by this program with the config file enabled are recognized. A folder created on the website can still be used by passing its id to `--folder`.
+- If you delete something on the website, this program will not notice. Remove it from the `history` in the config file or use `--no-use-config` to upload it again.
+
 ### History
 Configs are stored in `$HOME/.config/gofile_upload/config.json` and all successful uploads and md5 sum hashes will be saved in there.
 Each time you complete an upload a `gofile_upload_<timestamp>.csv` will be created with the items uploaded and the following metadata:
@@ -130,7 +128,12 @@ This config is saved in `$HOME/.config/gofile-upload/config.json` and contains t
     },
     "uploads": [
       "<upload response>"
-    ]
+    ],
+    "folders": {
+      "<root folder id>": {
+        "<folder name>": "<folder id>"
+      }
+    }
   }
 }
 ```
@@ -242,10 +245,6 @@ You should disable this when debugging.
 
 
 # Improvements Wishlist
-- [ ] Fix website token fetching natively
-  - [x] Figure out what obfuscated function does
-  - [ ] Figure out where the rotated token lives
-  - [ ] Recreate the time based token
 - [ ] Cleanup and update /servers endpoint removal
 - [ ] Paid accounts support, I don't have a paid account so I can't test
 - [ ] Add more tests

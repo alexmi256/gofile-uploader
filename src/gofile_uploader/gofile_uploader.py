@@ -48,6 +48,7 @@ class GofileIOUploader:
                 config_history = {
                     "md5_sums": self.options.get("history", {}).get("md5_sums", {}),
                     "uploads": self.options.get("history", {}).get("uploads", []),
+                    "folders": self.options.get("history", {}).get("folders", {}),
                 }
                 savable_config = {
                     "token": self.options.get("token"),
@@ -84,6 +85,17 @@ class GofileIOUploader:
                 "For some reason the given folder name to create was a UUID so we will assume it already exists"
             )
             return folder
+        # Free accounts can't list folders so only the folders this program created earlier are known
+        elif not self.api.is_premium:
+            known_folders = self.options["history"].setdefault("folders", {}).setdefault(self.api.root_folder_id, {})
+            if folder in known_folders:
+                logger.info(f'Found folder "{folder}" ({known_folders[folder]}) in the local history, will reuse')
+                return known_folders[folder]
+            folder_id = await self.create_folder_in_root(folder)
+            if not self.options["dry_run"]:
+                known_folders[folder] = folder_id
+                self.save_config_file()
+            return folder_id
         # Folder needs to be created or already exists
         else:
             root_folder_contents = await self.api.get_content(self.api.root_folder_id, cache=cache, password=None)
@@ -114,14 +126,33 @@ class GofileIOUploader:
                 logger.info(
                     f'Could not find a folder inside the root folder with the name "{folder}" so we will create one'
                 )
-                if self.options["dry_run"]:
-                    print(
-                        f"Dry run only, skipping folder creation of '{folder}' and using root folder '{self.api.root_folder_id}'"
-                    )
-                    return self.api.root_folder_id
-                else:
-                    new_folder = await self.api.create_folder(self.api.root_folder_id, folder)
-                    return new_folder["data"]["id"]
+                return await self.create_folder_in_root(folder)
+
+    async def create_folder_in_root(self, folder: str) -> str:
+        if self.options["dry_run"]:
+            print(
+                f"Dry run only, skipping folder creation of '{folder}' and using root folder '{self.api.root_folder_id}'"
+            )
+            return self.api.root_folder_id
+        new_folder = await self.api.create_folder(self.api.root_folder_id, folder)
+        return new_folder["data"]["id"]
+
+    async def get_known_folder_contents(self, folder_id: str) -> tuple[list[dict], bool]:
+        """
+        Get the files of a folder and whether the folder is known to be public
+        Listing a folder requires Premium, for other accounts the local upload history is used instead
+        """
+        if self.api.is_premium:
+            contents = await self.api.get_content(folder_id, cache=True, password=None)
+            files = [x for x in contents["data"].get("children", {}).values() if x.get("type") == "file"]
+            return files, contents["data"].get("public", False)
+
+        files = [
+            x
+            for x in self.options["history"]["uploads"]
+            if x.get("parentFolder") == folder_id and x.get("uploadSuccess") == "ok" and x.get("id") and x.get("md5")
+        ]
+        return files, False
 
     async def cleanup_api_sessions(self):
         await self.api.session.close()
@@ -212,11 +243,9 @@ class GofileIOUploader:
         # In the current state, a folder id should almost always exist because we're now creating accounts on init
         # if one was not provided
         if folder_id:
-            folder_id_contents = await self.api.get_content(folder_id, cache=True, password=None)
+            files_in_folder, folder_is_public = await self.get_known_folder_contents(folder_id)
 
-            md5_sums_of_items_in_folder = [
-                x["md5"] for x in folder_id_contents["data"].get("children", {}).values() if x.get("type") == "file"
-            ]
+            md5_sums_of_items_in_folder = [x["md5"] for x in files_in_folder]
 
             paths_and_md5_sums = self.get_md5_sums_for_files(paths)
 
@@ -225,11 +254,7 @@ class GofileIOUploader:
                 if local_file_md5sum in md5_sums_of_items_in_folder:
                     paths_to_skip.append(local_file_path)
 
-            if (
-                self.options["public"]
-                and folder_id != self.api.root_folder_id
-                and not folder_id_contents["data"]["public"]
-            ):
+            if self.options["public"] and folder_id != self.api.root_folder_id and not folder_is_public:
                 logger.info(f"Making folder {folder_id} public")
                 if self.options["dry_run"]:
                     print(f"Dry run only, folder {folder_id} will not be made public")
@@ -253,10 +278,8 @@ class GofileIOUploader:
                     # Technically multiple copies of the same file could be uploaded and need renaming
                     matching_remote_files_to_rename = [
                         x
-                        for x in folder_id_contents["data"].get("children", {}).values()
-                        if x.get("type") == "file"
-                        and x.get("md5") == existing_file_md5
-                        and existing_file_name != x["name"]
+                        for x in files_in_folder
+                        if x["md5"] == existing_file_md5 and existing_file_name != x.get("name")
                     ]
 
                     if matching_remote_files_to_rename:
@@ -274,6 +297,8 @@ class GofileIOUploader:
                             try:
                                 await self.api.update_content(content_to_rename["id"], "name", existing_file_name)
                                 logger.info(f'Renamed {content_to_rename["name"]} to {existing_file_name}')
+                                # This can be an entry of the local history, keep its name up to date
+                                content_to_rename["name"] = existing_file_name
                                 time.sleep(0.5)
                             except Exception as e:
                                 msg = f'Failed to rename file from {content_to_rename["name"]} (server) to {existing_file_name} (local)'

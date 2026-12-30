@@ -43,7 +43,6 @@ class GofileIOAPI:
         self.account_id = None
         self.is_premium = False
 
-        self.wt = None
         self.server_sessions = {}
         self.created_folders = {}
         self.sem = asyncio.Semaphore(self.options["connections"])
@@ -68,20 +67,13 @@ class GofileIOAPI:
             account_id = await self.get_account_id()
             self.account_id = account_id["data"]["id"]
 
-        if self.wt is None:
-            self.wt = await self.get_wt()
+        if self.options.get("debug_save_js_locally"):
+            await self.get_wt()
 
         account = await self.get_account_details(self.account_id)
         self.root_folder_id = account["data"]["rootFolder"]
         # I don't know the actual value for premium, so I'm reversing the common free ones
         self.is_premium = not (account["data"]["tier"] in ["standard", "guest"])
-
-        if not self.is_premium:
-            if self.wt is None:
-                raise Exception(
-                    f"Free account used but whitelist token for premium features was not found. Create an issue."
-                )
-            self.session.headers["X-Website-Token"] = self.wt
 
     @staticmethod
     async def get_new_account() -> GetNewAccountResponse:
@@ -195,9 +187,8 @@ class GofileIOAPI:
         content_filter: Optional[str] = None,
         max_depth: Optional[int] = None,
     ) -> GetContentResponse:
-        # Requires Premium or the whitelist token
-        if not self.wt:
-            self.raise_error_if_not_premium_status()
+        # Listing contents through the API is a Premium only feature
+        self.raise_error_if_not_premium_status()
 
         params = {}
         if cache is False:
@@ -206,8 +197,6 @@ class GofileIOAPI:
         elif cache:
             params["cache"] = "true"
 
-        if self.wt:
-            params["wt"] = self.wt
         if password:
             params["password"] = password
 
