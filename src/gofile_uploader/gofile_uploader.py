@@ -55,7 +55,7 @@ class GofileIOUploader:
                     "connections": self.options.get("connections"),
                     "public": self.options.get("public"),
                     "save": self.options.get("save"),
-                    "log_file": str(self.options.get("log_file")),
+                    "log_file": str(self.options["log_file"]) if self.options.get("log_file") else None,
                     "log_level": self.options.get("log_level"),
                     "timeout": self.options.get("timeout"),
                     "retries": self.options.get("retries"),

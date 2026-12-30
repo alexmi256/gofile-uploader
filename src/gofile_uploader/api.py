@@ -386,8 +386,10 @@ class GofileIOAPI:
                 except Exception as e:
                     retries += 1
                     logger.exception(f"Failed to upload {file_path} due to:\n", stack_info=True, exc_info=e)
+                    if retries < self.options["retries"]:
+                        await asyncio.sleep(2**retries)
 
-                return file_metadata
+            return file_metadata
 
     async def upload_files(self, paths: List[Path], folder_id: Optional[str] = None) -> List[CompletedFileUploadResult]:
         tasks = [self.upload_file(test_file, folder_id) for i, test_file in enumerate(paths)]
