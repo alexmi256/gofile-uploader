@@ -209,6 +209,8 @@ class GofileCLIDebugOptions(TypedDict):
 class GofileUploaderLocalConfigHistory(TypedDict):
     uploads: list[dict]
     md5_sums: dict[str, str]
+    # Folders created by this program as {root folder id: {folder name: folder id}}
+    folders: NotRequired[dict[str, dict[str, str]]]
 
 
 class GofileUploaderLocalConfigOptions(TypedDict):

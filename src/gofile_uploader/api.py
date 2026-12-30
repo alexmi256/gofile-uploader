@@ -43,7 +43,6 @@ class GofileIOAPI:
         self.account_id = None
         self.is_premium = False
 
-        self.wt = None
         self.server_sessions = {}
         self.created_folders = {}
         self.sem = asyncio.Semaphore(self.options["connections"])
@@ -68,20 +67,13 @@ class GofileIOAPI:
             account_id = await self.get_account_id()
             self.account_id = account_id["data"]["id"]
 
-        if self.wt is None:
-            self.wt = await self.get_wt()
+        if self.options.get("debug_save_js_locally"):
+            await self.get_wt()
 
         account = await self.get_account_details(self.account_id)
         self.root_folder_id = account["data"]["rootFolder"]
         # I don't know the actual value for premium, so I'm reversing the common free ones
         self.is_premium = not (account["data"]["tier"] in ["standard", "guest"])
-
-        if not self.is_premium:
-            if self.wt is None:
-                raise Exception(
-                    f"Free account used but whitelist token for premium features was not found. Create an issue."
-                )
-            self.session.headers["X-Website-Token"] = self.wt
 
     @staticmethod
     async def get_new_account() -> GetNewAccountResponse:
@@ -195,9 +187,8 @@ class GofileIOAPI:
         content_filter: Optional[str] = None,
         max_depth: Optional[int] = None,
     ) -> GetContentResponse:
-        # Requires Premium or the whitelist token
-        if not self.wt:
-            self.raise_error_if_not_premium_status()
+        # Listing contents through the API is a Premium only feature
+        self.raise_error_if_not_premium_status()
 
         params = {}
         if cache is False:
@@ -206,8 +197,6 @@ class GofileIOAPI:
         elif cache:
             params["cache"] = "true"
 
-        if self.wt:
-            params["wt"] = self.wt
         if password:
             params["password"] = password
 
@@ -343,17 +332,10 @@ class GofileIOAPI:
                     # Maybe someone can try and get better results
                     with TqdmUpTo(unit="B", unit_scale=True, unit_divisor=1024, miniters=1, desc=file_path.name) as t:
                         with ProgressFileReader(filename=file_path, read_callback=t.update_to) as upload_file:
-                            # FIXME: I cannot figure out this Unicode BS
-                            # Via browser uploading non-ascii chars works just fine and the file name does not appear to
-                            # be encoded in anything special.
-                            # If I copy the request as cURL I see that file name will be encoded like "\u7f8e\u306e"
-                            # When I ran the cURL this uploaded just fine and the response I got back was 美」which is correct
-                            # I tried `FormData(charset=utf-8|ascii)` as well using `file_path.name.encode('unicode_escape').decode('ascii')`
-                            # and none of this worked.
-                            # At this time I am out of ideas for a proper fix.
-                            data = aiohttp.FormData()
-                            formatted_file_name = file_path.name
-                            data.add_field("file", upload_file, filename=formatted_file_name)
+                            # By default aiohttp percent-encodes non-ASCII file names ("美" becomes "%E7%BE%8E") and Gofile
+                            # stores that text as is. Browsers send the raw UTF-8 bytes, quote_fields=False does the same.
+                            data = aiohttp.FormData(quote_fields=False)
+                            data.add_field("file", upload_file, filename=file_path.name)
                             logger.debug(f'File "{file_path.name}" was selected for upload')
                             if folder_id:
                                 logger.debug(f'File {file_path.name} will be uploaded to folder id "{folder_id}"')
@@ -372,17 +354,16 @@ class GofileIOAPI:
                                 file_metadata.update(response["data"])
                                 file_metadata["uploadSuccess"] = response.get("status")
                                 if file_metadata["uploadSuccess"] == "ok":
-                                    # Hacky way of dealing with the Unicode filename issue #17
+                                    # Fallback in case the server still changed the file name, see issue #17
                                     if response["data"]["name"] != file_path.name:
                                         # Rename the file we just uploaded which is a HACK
                                         logger.debug(
-                                            f'Renaming file on server "{response["data"]["name"]}" to {file_path.name} due to Unicode being hard to deal with'
+                                            f'Renaming file on server "{response["data"]["name"]}" to "{file_path.name}"'
                                         )
                                         try:
-                                            renamed_file_response = await self.update_content(
-                                                response["data"]["id"], "name", file_path.name
-                                            )
-                                            file_metadata["name"] = renamed_file_response["data"]["name"]
+                                            await self.update_content(response["data"]["id"], "name", file_path.name)
+                                            # The update response does not have to contain the new name
+                                            file_metadata["name"] = file_path.name
                                         except Exception as rename_error:
                                             logger.exception(
                                                 "Rename for unicode based file name failed. Content still successfully uploaded but its name may look off.",
@@ -394,8 +375,10 @@ class GofileIOAPI:
                 except Exception as e:
                     retries += 1
                     logger.exception(f"Failed to upload {file_path} due to:\n", stack_info=True, exc_info=e)
+                    if retries < self.options["retries"]:
+                        await asyncio.sleep(2**retries)
 
-                return file_metadata
+            return file_metadata
 
     async def upload_files(self, paths: List[Path], folder_id: Optional[str] = None) -> List[CompletedFileUploadResult]:
         tasks = [self.upload_file(test_file, folder_id) for i, test_file in enumerate(paths)]

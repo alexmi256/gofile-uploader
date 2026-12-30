@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from pydantic import TypeAdapter
 
+from src.gofile_uploader.conftest import require_premium
 from src.gofile_uploader.types import GetContentResponse
 
 
@@ -13,6 +14,7 @@ class TestAPIGetContent:
         self, file_in_folder, folder_from_account, base_cli_config_api_with_account_initialized
     ):
         api = base_cli_config_api_with_account_initialized
+        require_premium(api)
         file = file_in_folder
         folder = folder_from_account
 
@@ -33,6 +35,7 @@ class TestAPIGetContent:
         self, file_in_folder, folder_from_account, base_cli_config_api_with_account_initialized
     ):
         api = base_cli_config_api_with_account_initialized
+        require_premium(api)
         _file = file_in_folder
         _folder = folder_from_account
 
@@ -45,6 +48,7 @@ class TestAPIGetContent:
         self, file_in_folder, folder_from_account, base_cli_config_api_with_account_initialized
     ):
         api = base_cli_config_api_with_account_initialized
+        require_premium(api)
         file = file_in_folder
         folder = folder_from_account
 

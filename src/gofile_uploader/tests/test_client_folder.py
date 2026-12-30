@@ -2,6 +2,8 @@ import time
 
 import pytest
 
+from src.gofile_uploader.conftest import require_premium
+
 
 class TestClientFolder:
     @pytest.mark.asyncio(scope="session")
@@ -31,6 +33,8 @@ class TestClientFolder:
         # id as name and exists
         # id as name but need creation
         client = client_with_folder_and_file["client"]
+        # The fixture creates the folder through the API directly, only a listing can find it
+        require_premium(client.api)
         folder = client_with_folder_and_file["folder"]
         file = client_with_folder_and_file["file"]
 
