@@ -36,6 +36,21 @@ BASE_CONFIG = {
 }
 
 
+def require_premium(api: GofileIOAPI):
+    if not api.is_premium:
+        pytest.skip("Listing contents through the API requires a Premium account")
+
+
+async def delete_created_contents(api: GofileIOAPI):
+    """Free accounts can't list their root folder, so delete what the tests are known to have created"""
+    created = {x["id"] for x in api.created_folders.values()}
+    for upload in api.options["history"]["uploads"]:
+        parent = upload["parentFolder"]
+        created.add(upload["id"] if parent == api.root_folder_id else parent)
+    if created:
+        await api.delete_contents(list(created))
+
+
 @pytest.fixture(scope="session")
 def event_loop(request):
     loop = asyncio.get_event_loop_policy().get_event_loop()
@@ -109,10 +124,7 @@ async def base_cli_config_api_with_account_initialized():
 
     yield api
 
-    root_folder_contents = await api.get_content(api.root_folder_id, False, None)
-    root_folder_items: list[str] = root_folder_contents["data"]["children"].keys()  # type: ignore
-    if root_folder_items:
-        await api.delete_contents(root_folder_items)
+    await delete_created_contents(api)
 
     if not api.session.closed:
         await api.session.close()
@@ -174,10 +186,7 @@ async def folder_for_initialized_client(initialized_client):
 
     yield create_folder_response
 
-    root_folder_contents = await client.api.get_content(client.api.root_folder_id, None, None)
-    root_folder_items: list[str] = root_folder_contents["data"]["children"].keys()  # type: ignore
-    if root_folder_items:
-        await client.api.delete_contents(root_folder_items)
+    await delete_created_contents(client.api)
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -225,8 +234,5 @@ async def client_with_folder_and_file(base_cli_config):
 
     yield data
 
-    root_folder_contents = await client.api.get_content(client.api.root_folder_id, None, None)
-    root_folder_items: list[str] = root_folder_contents["data"]["children"].keys()  # type: ignore
-    if root_folder_items:
-        await client.api.delete_contents(root_folder_items)
+    await delete_created_contents(client.api)
     await client.cleanup_api_sessions()

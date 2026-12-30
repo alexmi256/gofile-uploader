@@ -3,6 +3,8 @@ from uuid import uuid4
 
 import pytest
 
+from src.gofile_uploader.conftest import require_premium
+
 
 class TestClientUpload:
     @pytest.mark.asyncio(scope="session")
@@ -12,6 +14,7 @@ class TestClientUpload:
         # id as name and exists
         # id as name but need creation
         client = initialized_client
+        require_premium(client.api)
         folder = folder_for_initialized_client
         file = renamed_file_in_folder
 

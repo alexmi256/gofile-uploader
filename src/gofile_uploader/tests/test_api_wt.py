@@ -3,6 +3,7 @@ import re
 import pytest
 
 
+@pytest.mark.xfail(reason="The website no longer has the token in config.js, it is not needed for uploads")
 class TestAPIWT:
     @pytest.mark.asyncio(scope="session")
     async def test_get_whitelist_token(self, base_cli_config_api):
